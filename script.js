@@ -1100,7 +1100,7 @@ const PLANS = [
 
 
 /* =========================================================
-   UNIQUE USER ID GENERATOR
+   UNIQUE USER ID GENERATOR - FIXED
 ========================================================= */
 
 function generateUniqueUserId() {
@@ -1127,6 +1127,21 @@ function generateUniqueUserId() {
   }
 
   return newId;
+}
+
+
+/* =========================================================
+   GET USERS - FIXED
+========================================================= */
+
+function getUsers() {
+  try {
+    return JSON.parse(
+      localStorage.getItem("miningUsersDB")
+    ) || {};
+  } catch {
+    return {};
+  }
 }
 
 
@@ -1245,25 +1260,6 @@ function getCurrentUser(){
 }
 
 
-function getUsers(){
-
-  try{
-
-    return JSON.parse(
-      localStorage.getItem(
-        "miningUsersDB"
-      )
-    ) || {};
-
-  }catch{
-
-    return {};
-
-  }
-
-}
-
-
 function saveUser(user){
 
   if (!user.userId) {
@@ -1274,19 +1270,26 @@ function saveUser(user){
     user.referralCode = generateReferralCode(user.userId);
   }
 
-  localStorage.setItem(
-    "currentUser",
-    JSON.stringify(user)
-  );
+  // حفظ محلياً
+  localStorage.setItem("currentUser", JSON.stringify(user));
 
   const database = getUsers();
-
   database[user.email] = user;
+  localStorage.setItem("miningUsersDB", JSON.stringify(database));
 
-  localStorage.setItem(
-    "miningUsersDB",
-    JSON.stringify(database)
-  );
+  // إرسال إلى الخادم
+  fetch("http://localhost:3000/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(user)
+  })
+  .then(res => res.json())
+  .then(data => {
+    console.log("✅ تم حفظ المستخدم في الخادم:", data);
+  })
+  .catch(err => {
+    console.warn("⚠️ الخادم غير متصل، تم الحفظ محلياً فقط:", err);
+  });
 
 }
 
@@ -1577,7 +1580,7 @@ function activatePlan(planId){
 ========================================================= */
 
 function executePlanActivation(plan, user) {
-  console.log("✅ Executing plan activation for:", plan.id); // ✅ plan.id مش user.plan.id
+  console.log("✅ Executing plan activation for:", plan.id);
 
   // ✅ خصم المبلغ من الرصيد
   user.balance = Number(user.balance || 0) - plan.amount;
@@ -2709,290 +2712,159 @@ function setupWithdrawForm(){
 
 
 /* =========================================================
-   REGISTER (WITH REFERRAL)
+   REGISTER (WITH REFERRAL) - FIXED
 ========================================================= */
 
-function setupRegister(){
+function setupRegister() {
+  const form = document.getElementById("registerForm");
 
-  const form =
-    document.getElementById(
-      "registerForm"
-    );
-
-  if(!form){
-
+  if (!form) {
     return;
-
   }
 
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
 
-  form.addEventListener(
-    "submit",
-    event => {
+    const name = document.getElementById("regName")?.value.trim();
+    const email = document.getElementById("regEmail")?.value.trim().toLowerCase();
+    const password = document.getElementById("regPassword")?.value;
+    const confirm = document.getElementById("regConfirm")?.value;
+    const referralCode = document.getElementById("regReferral")?.value.trim().toUpperCase();
 
-      event.preventDefault();
-
-
-      const name =
-        document.getElementById(
-          "regName"
-        )?.value
-          .trim();
-
-
-      const email =
-        document.getElementById(
-          "regEmail"
-        )?.value
-          .trim()
-          .toLowerCase();
-
-
-      const password =
-        document.getElementById(
-          "regPassword"
-        )?.value;
-
-
-      const confirm =
-        document.getElementById(
-          "regConfirm"
-        )?.value;
-        
-      const referralCode =
-        document.getElementById(
-          "regReferral"
-        )?.value
-          .trim()
-          .toUpperCase();
-
-
-      if(
-        password !== confirm
-      ){
-
-        toast(
-          t("wrongConfirm")
-        );
-
-        return;
-
-      }
-
-
-      const database =
-        getUsers();
-
-
-      if(database[email]){
-
-        toast(
-          t("already")
-        );
-
-        return;
-
-      }
-
-
-      const newUser = {
-
-        userId: null,
-
-        name:name,
-
-        email:email,
-
-        password:password,
-
-        balance:0,
-
-        profit:0,
-
-        plan:null,
-
-        planAmount:0,
-
-        planRate:0,
-
-        planDays:0,
-
-        planStart:null,
-
-        lastProfitDate:null,
-
-        transactions:[],
-        
-        referralCode: null,
-        
-        referredBy: null,
-        
-        referralBonus: 0,
-        
-        referredUsers: [],
-        
-        timerStart: null
-
-      };
-
-
-      // 🔗 Handle referral
-      if (referralCode) {
-        const allUsers = getUsers();
-        let referrer = null;
-        
-        for (const key in allUsers) {
-          if (allUsers[key].referralCode === referralCode) {
-            referrer = allUsers[key];
-            break;
-          }
-        }
-        
-        if (referrer) {
-          newUser.referredBy = referrer.email;
-          
-          if (!referrer.referredUsers) {
-            referrer.referredUsers = [];
-          }
-          referrer.referredUsers.push({
-            email: email,
-            name: name,
-            joinedAt: new Date().toISOString(),
-            totalDeposits: 0,
-            commissionEarned: 0
-          });
-          
-          saveUser(referrer);
-          
-          toast("✅ تم التسجيل باستخدام كود الدعوة!");
-          
-        } else {
-          toast(t("referralInvalid"));
-        }
-      }
-
-
-      saveUser(
-        newUser
-      );
-
-
-      toast(
-        t("registered")
-      );
-
-
-      setTimeout(
-        () => {
-
-          window.location.href =
-            "index.html";
-
-        },
-        500
-      );
-
+    if (password !== confirm) {
+      toast(t("wrongConfirm"));
+      return;
     }
-  );
 
+    const database = getUsers();
+
+    if (database[email]) {
+      toast(t("already"));
+      return;
+    }
+
+    const newUser = {
+      userId: null,
+      name: name,
+      email: email,
+      password: password,
+      balance: 0,
+      profit: 0,
+      plan: null,
+      planAmount: 0,
+      planRate: 0,
+      planDays: 0,
+      planStart: null,
+      lastProfitDate: null,
+      transactions: [],
+      referralCode: null,
+      referredBy: null,
+      referralBonus: 0,
+      referredUsers: [],
+      timerStart: null
+    };
+
+    // 🔗 معالجة كود الدعوة
+    if (referralCode) {
+      let referrer = null;
+      for (const key in database) {
+        if (database[key].referralCode === referralCode) {
+          referrer = database[key];
+          break;
+        }
+      }
+
+      if (referrer) {
+        newUser.referredBy = referrer.email;
+
+        if (!referrer.referredUsers) {
+          referrer.referredUsers = [];
+        }
+        referrer.referredUsers.push({
+          email: email,
+          name: name,
+          joinedAt: new Date().toISOString(),
+          totalDeposits: 0,
+          commissionEarned: 0
+        });
+
+        saveUser(referrer);
+        toast("✅ تم التسجيل باستخدام كود الدعوة!");
+      } else {
+        toast(t("referralInvalid"));
+      }
+    }
+
+    // حفظ المستخدم
+    saveUser(newUser);
+
+    toast(t("registered"));
+
+    setTimeout(() => {
+      window.location.href = "index.html";
+    }, 500);
+  });
 }
 
 
 /* =========================================================
-   LOGIN
+   LOGIN - FIXED
 ========================================================= */
 
-function setupLogin(){
+function setupLogin() {
+  const form = document.getElementById("loginForm");
 
-  const form =
-    document.getElementById(
-      "loginForm"
-    );
-
-  if(!form){
-
+  if (!form) {
     return;
-
   }
 
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
 
-  form.addEventListener(
-    "submit",
-    event => {
+    const email = document.getElementById("loginEmail")?.value.trim().toLowerCase();
+    const password = document.getElementById("loginPassword")?.value;
 
-      event.preventDefault();
+    const database = getUsers();
+    const user = database[email];
 
-
-      const email =
-        document.getElementById(
-          "loginEmail"
-        )?.value
-          .trim()
-          .toLowerCase();
-
-
-      const password =
-        document.getElementById(
-          "loginPassword"
-        )?.value;
-
-
-      const database =
-        getUsers();
-
-
-      const user =
-        database[email];
-
-
-      if(
-        !user ||
-        user.password !== password
-      ){
-
-        toast(
-          t("badLogin")
-        );
-
-        return;
-
-      }
-
-
-      if (!user.userId) {
-        user.userId = generateUniqueUserId();
-        database[email] = user;
-        localStorage.setItem(
-          "miningUsersDB",
-          JSON.stringify(database)
-        );
-      }
-
-
-      localStorage.setItem(
-        "currentUser",
-        JSON.stringify(user)
-      );
-
-
-      toast(
-        t("logged")
-      );
-
-
-      setTimeout(
-        () => {
-
-          window.location.href =
-            "dashboard.html";
-
-        },
-        400
-      );
-
+    if (!user || user.password !== password) {
+      toast(t("badLogin"));
+      return;
     }
-  );
 
+    if (!user.userId) {
+      user.userId = generateUniqueUserId();
+      database[email] = user;
+      localStorage.setItem("miningUsersDB", JSON.stringify(database));
+    }
+
+    // محاولة تسجيل الدخول عبر الخادم
+    try {
+      const response = await fetch("http://localhost:3000/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await response.json();
+      if (data.success) {
+        localStorage.setItem("currentUser", JSON.stringify(data.user));
+        toast(t("logged"));
+        setTimeout(() => {
+          window.location.href = "dashboard.html";
+        }, 400);
+        return;
+      }
+    } catch (err) {
+      console.warn("⚠️ الخادم غير متصل، استخدام التخزين المحلي");
+    }
+
+    // إذا فشل الخادم، استخدم التخزين المحلي
+    localStorage.setItem("currentUser", JSON.stringify(user));
+    toast(t("logged"));
+    setTimeout(() => {
+      window.location.href = "dashboard.html";
+    }, 400);
+  });
 }
 
 
